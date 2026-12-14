@@ -22,6 +22,7 @@ const {
     createMysteryEmbed,
     createMysteryButtons
 } = require("./mystery-game");
+const { loadConfig } = require("./config");
 const {
     characters: AKINATOR_ADDITIONAL_CHARACTERS,
     questions: AKINATOR_ADDITIONAL_QUESTIONS,
@@ -32,15 +33,17 @@ const {
 // CONFIGURACIÓN
 // ===============================
 
-const TOKEN = process.env.DISCORD_TOKEN;
-const CHAT_CHANNEL_ID = "1530770440992194643";
-const COMMAND_LOG_CHANNEL_ID = "1557996473151651861";
-const COMMUNITY_CHANNEL_ID = "1558002369848016966";
-const BOT_PRESENTATION_CHANNEL_ID = "1558385288877842453";
-const SUGGESTIONS_CHANNEL_ID = "1558400450301005924";
-const BOT_INVITE_URL = "https://discord.com/oauth2/authorize?client_id=1554656981502005268&permissions=8&integration_type=0&scope=bot";
-const BOT_PRESENTATION_IMAGE_URL = "https://cdn.discordapp.com/attachments/1531765941665398835/1558394743619059792/dd78b88c8f36d58fccde936067e339ee_1.PNG?ex=6acb47b4&is=6ac9f634&hm=c49d272e7b9d6d6d453be996bfcc07ccb8a5338d2598c7aef2a218b7011b02ff";
-const TWITCH_STREAM_URL = "https://www.twitch.tv/soyja_20";
+const {
+    token: TOKEN,
+    chatChannelId: CHAT_CHANNEL_ID,
+    commandLogChannelId: COMMAND_LOG_CHANNEL_ID,
+    communityChannelId: COMMUNITY_CHANNEL_ID,
+    botPresentationChannelId: BOT_PRESENTATION_CHANNEL_ID,
+    suggestionsChannelId: SUGGESTIONS_CHANNEL_ID,
+    botInviteUrl: BOT_INVITE_URL,
+    botPresentationImageUrl: BOT_PRESENTATION_IMAGE_URL,
+    twitchStreamUrl: TWITCH_STREAM_URL
+} = loadConfig();
 
 const ECONOMY_FILE = path.join(__dirname, "economy.json");
 const ROLE_ASSIGNMENTS_FILE = path.join(__dirname, "role_assignments.json");
@@ -5457,7 +5460,7 @@ async function startMemoryGame(interaction) {
     });
 }
 
-client.on("interactionCreate", async interaction => {
+async function handleInteractionCreate(interaction) {
 
     if (interaction.isButton() && interaction.customId.startsWith("suggestion:")) {
         await handleSuggestionDecision(interaction);
@@ -7075,6 +7078,29 @@ client.on("interactionCreate", async interaction => {
 
     }
 
+}
+
+client.on("interactionCreate", async interaction => {
+    try {
+        await handleInteractionCreate(interaction);
+    } catch (error) {
+        console.error("Error no controlado al procesar una interacción:", error);
+
+        const errorMessage = {
+            content: "❌ Ocurrió un error inesperado. Inténtalo de nuevo en unos momentos.",
+            ephemeral: true
+        };
+
+        try {
+            if (interaction.deferred || interaction.replied) {
+                await interaction.followUp(errorMessage);
+            } else if (interaction.isRepliable()) {
+                await interaction.reply(errorMessage);
+            }
+        } catch (replyError) {
+            console.error("No pude avisar del error en Discord:", replyError);
+        }
+    }
 });
 
 // ===============================
