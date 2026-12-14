@@ -2761,6 +2761,7 @@ let commands = [
                 .setName("razon")
                 .setDescription("Razón de la expulsión")
                 .setRequired(false)
+                .setMaxLength(512)
         ),
 
     new SlashCommandBuilder()
@@ -2778,6 +2779,7 @@ let commands = [
                 .setName("razon")
                 .setDescription("Razón del ban")
                 .setRequired(false)
+                .setMaxLength(512)
         ),
 
     new SlashCommandBuilder()
@@ -2803,6 +2805,7 @@ let commands = [
                 .setName("razon")
                 .setDescription("Razón")
                 .setRequired(false)
+                .setMaxLength(512)
         ),
 
     new SlashCommandBuilder()
@@ -2824,9 +2827,10 @@ let commands = [
         .addIntegerOption(option =>
             option
                 .setName("minutos")
-                .setDescription("Duración en minutos; omítelo para asignar el rol permanentemente.")
+                .setDescription("Duración en minutos (máximo 30 días); omítelo para asignar el rol permanentemente.")
                 .setRequired(false)
                 .setMinValue(1)
+                .setMaxValue(43200)
         ),
 
     new SlashCommandBuilder()
@@ -2855,7 +2859,24 @@ let commands = [
         .setDescription("Publica la presentación de iCloud con sus comandos destacados.")
         .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator)
 
-].map(command => command.toJSON());
+];
+
+const GUILD_ONLY_COMMANDS = new Set([
+    "saldo", "trabajar", "ruleta", "apostar", "robar", "top", "puente",
+    "expedicion", "tienda", "comprar", "inventario", "fabricar", "picar",
+    "vender", "ajustarsaldo", "contador", "anuncio", "servidor", "gato",
+    "akinator", "misterio", "memorama", "ahorcado", "trivia", "chatstats",
+    "automod", "nivel", "topchat", "topniveles", "clear", "kick", "ban",
+    "timeout", "darrol", "conectar", "desconectar", "presentacion"
+]);
+
+for (const command of commands) {
+    if (GUILD_ONLY_COMMANDS.has(command.name)) {
+        command.setDMPermission(false);
+    }
+}
+
+commands = commands.map(command => command.toJSON());
 
 // ===============================
 // REGISTRAR COMANDOS
@@ -2863,6 +2884,8 @@ let commands = [
 
 const rest = new REST({ version: "10" }).setToken(TOKEN);
 let presentationPublishing = false;
+const commandCooldowns = new Map();
+const COMMAND_COOLDOWN_MS = 2500;
 
 async function registerCommands() {
 
@@ -5469,6 +5492,26 @@ async function handleInteractionCreate(interaction) {
 
     if (!interaction.isChatInputCommand()) return;
 
+    const cooldownKey = `${interaction.user.id}:${interaction.commandName}`;
+    const now = Date.now();
+    const cooldownUntil = commandCooldowns.get(cooldownKey) || 0;
+
+    if (cooldownUntil > now) {
+        const remainingSeconds = Math.ceil((cooldownUntil - now) / 1000);
+        return interaction.reply({
+            content: `⏳ Espera ${remainingSeconds} segundo${remainingSeconds === 1 ? "" : "s"} antes de volver a usar /${interaction.commandName}.`,
+            ephemeral: true
+        });
+    }
+
+    commandCooldowns.set(cooldownKey, now + COMMAND_COOLDOWN_MS);
+
+    if (commandCooldowns.size > 1000) {
+        for (const [key, expiresAt] of commandCooldowns) {
+            if (expiresAt <= now) commandCooldowns.delete(key);
+        }
+    }
+
     void logCommandUsage(interaction);
 
     if (await handleCounterSetupCommand(interaction)) return;
@@ -6416,9 +6459,11 @@ async function handleInteractionCreate(interaction) {
     if (interaction.commandName === "ping") {
 
         const latency = Date.now() - interaction.createdTimestamp;
+        const websocketLatency = Math.max(0, Math.round(client.ws.ping));
+        const uptimeMinutes = Math.floor(process.uptime() / 60);
 
         await interaction.reply(
-            `🏓 Pong!\nLatencia: **${latency}ms**`
+            `🏓 Pong!\nLatencia: **${latency}ms** · WebSocket: **${websocketLatency}ms** · Activo desde hace **${uptimeMinutes} min**`
         );
 
     }
