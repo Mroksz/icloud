@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "check": "node --check index.js && node --check config.js && node --check akinator-data.js && node --check mystery-game.js",
+    "check": "node --check index.js && node --check config.js && node --check ai.js && node --check akinator-data.js && node --check mystery-game.js",
     "test": "node --test"
   },
   "keywords": [],

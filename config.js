@@ -98,7 +98,9 @@ function loadConfig(env = process.env) {
             env,
             "TWITCH_STREAM_URL",
             DEFAULT_CONFIG.twitchStreamUrl
-        )
+        ),
+        geminiApiKey: env.GEMINI_API_KEY?.trim() || env.GOOGLE_API_KEY?.trim() || "",
+        geminiModel: env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite"
     };
 }
 

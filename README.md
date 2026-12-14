@@ -57,3 +57,7 @@ no solicita el permiso de administrador.
 El bot guarda economía, roles temporales, canales conectados y configuración
 de servidores en archivos JSON locales. Esos archivos están excluidos de Git.
 Haz copias de seguridad si el bot se ejecuta en un servidor importante.
+
+## IA con Gemini
+
+Si defines `GEMINI_API_KEY`, el bot activa el comando `/ia` y también responde cuando lo mencionan en un servidor. La clave se obtiene en Google AI Studio y debe guardarse solo como variable de entorno en el hosting, nunca en GitHub. Puedes cambiar el modelo con `GEMINI_MODEL`.

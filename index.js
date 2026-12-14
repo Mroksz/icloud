@@ -23,6 +23,7 @@ const {
     createMysteryButtons
 } = require("./mystery-game");
 const { loadConfig } = require("./config");
+const { askGemini } = require("./ai");
 const {
     characters: AKINATOR_ADDITIONAL_CHARACTERS,
     questions: AKINATOR_ADDITIONAL_QUESTIONS,
@@ -42,7 +43,9 @@ const {
     suggestionsChannelId: SUGGESTIONS_CHANNEL_ID,
     botInviteUrl: BOT_INVITE_URL,
     botPresentationImageUrl: BOT_PRESENTATION_IMAGE_URL,
-    twitchStreamUrl: TWITCH_STREAM_URL
+    twitchStreamUrl: TWITCH_STREAM_URL,
+    geminiApiKey: GEMINI_API_KEY,
+    geminiModel: GEMINI_MODEL
 } = loadConfig();
 
 const ECONOMY_FILE = path.join(__dirname, "economy.json");
@@ -2541,6 +2544,19 @@ let commands = [
         ),
 
     new SlashCommandBuilder()
+        .setName("ia")
+        .setDescription("Pregúntale a la IA de iCloud.")
+        .setDMPermission(false)
+        .addStringOption(option =>
+            option
+                .setName("pregunta")
+                .setDescription("Lo que quieres preguntarle a iCloud.")
+                .setRequired(true)
+                .setMinLength(1)
+                .setMaxLength(1000)
+        ),
+
+    new SlashCommandBuilder()
         .setName("ping")
         .setDescription("Comprueba si el bot está funcionando."),
 
@@ -2967,6 +2983,7 @@ const HELP_PAGES = [
             "`/memorama dificultad` Elige fácil (8 parejas, $250), intermedio (10 parejas, $600) o difícil (11 parejas, hasta $1,800 en 3 min; cobra $300 de depósito y lo pierdes si se acaba el tiempo). Los premios tienen 30 minutos de espera. Todas las partidas incluyen reinicio y finalización.",
             "`/ahorcado` Adivina con botones de letras o escribe la palabra; tienes hasta 6 errores. Reinicia o finaliza cuando quieras. Premio de $300 cada 15 minutos.",
             "`/trivia` Responde 5 preguntas de cultura general. Ganas $150 por acierto y $250 extra por una ronda perfecta; reinicia o finaliza con los botones. Premio cada 15 minutos.",
+            "`/ia pregunta` Pregúntale a la IA de iCloud. También responde si lo mencionas.",
             "`/oraculo pregunta` Pregúntale al oráculo caótico de iCloud.",
             "`/reto` Recibe un reto creativo y pide otro con el botón.",
             "`/superpoder` Descubre un poder absurdo con un efecto secundario peor.",
@@ -3453,6 +3470,96 @@ async function handleAutomodMessage(message) {
 
 }
 
+const aiConversationHistory = new Map();
+const aiCooldowns = new Map();
+const AI_COOLDOWN_MS = 10000;
+const AI_HISTORY_TTL_MS = 30 * 60 * 1000;
+
+function getAiHistory(key) {
+    const entry = aiConversationHistory.get(key);
+    if (!entry || Date.now() - entry.updatedAt > AI_HISTORY_TTL_MS) {
+        aiConversationHistory.delete(key);
+        return [];
+    }
+    return entry.history;
+}
+
+function rememberAiExchange(key, prompt, answer) {
+    const history = [
+        ...getAiHistory(key),
+        { role: "user", text: prompt },
+        { role: "model", text: answer }
+    ].slice(-8);
+    aiConversationHistory.set(key, { history, updatedAt: Date.now() });
+}
+
+function checkAiCooldown(userId) {
+    const now = Date.now();
+    const until = aiCooldowns.get(userId) || 0;
+    if (until > now) return Math.ceil((until - now) / 1000);
+    aiCooldowns.set(userId, now + AI_COOLDOWN_MS);
+    return 0;
+}
+
+async function generateAiReply({ userId, channelId, prompt }) {
+    const remaining = checkAiCooldown(userId);
+    if (remaining > 0) {
+        const error = new Error(`Espera ${remaining} segundos antes de volver a preguntar.`);
+        error.code = "AI_COOLDOWN";
+        throw error;
+    }
+
+    const historyKey = `${channelId}:${userId}`;
+    const answer = await askGemini({
+        apiKey: GEMINI_API_KEY,
+        model: GEMINI_MODEL,
+        prompt,
+        history: getAiHistory(historyKey)
+    });
+    rememberAiExchange(historyKey, prompt, answer);
+    return answer;
+}
+
+function aiErrorMessage(error) {
+    if (error?.code === "AI_NOT_CONFIGURED") {
+        return "🤖 La IA de iCloud todavía no está activada. Falta configurar Gemini en el hosting.";
+    }
+    if (error?.code === "AI_COOLDOWN") return `⏳ ${error.message}`;
+    if (error?.code === "AI_RATE_LIMITED") {
+        return "🤖 La IA está recibiendo muchas preguntas. Inténtalo de nuevo en un momento.";
+    }
+    return "🤖 No pude responder ahorita. Inténtalo de nuevo en unos momentos.";
+}
+
+async function handleAiMention(message) {
+    if (!client.user || !message.mentions.users.has(client.user.id)) return false;
+    if (message.mentions.everyone) return false;
+
+    const prompt = message.content
+        .replace(new RegExp(`<@!?${client.user.id}>`, "g"), "")
+        .trim()
+        .slice(0, 1000);
+
+    if (!prompt) {
+        await message.reply("👋 Pregúntame algo después de mencionarme o usa `/ia`.");
+        return true;
+    }
+
+    try {
+        await message.channel.sendTyping();
+        const answer = await generateAiReply({
+            userId: message.author.id,
+            channelId: message.channel.id,
+            prompt
+        });
+        await message.reply({ content: answer, allowedMentions: { parse: [] } });
+    } catch (error) {
+        console.error("Error al responder con Gemini:", error);
+        await message.reply(aiErrorMessage(error));
+    }
+    return true;
+}
+
 client.on("messageCreate", async message => {
 
     // Ignorar bots
@@ -3464,6 +3571,8 @@ client.on("messageCreate", async message => {
     if (await handleAutomodMessage(message)) return;
 
     if (await handleCounterMessage(message)) return;
+
+    if (await handleAiMention(message)) return;
 
     recordChatMessage(message);
     await relayCommunityMessage(message);
@@ -6412,6 +6521,22 @@ async function handleInteractionCreate(interaction) {
     // =================================
     // PING
     // =================================
+
+    if (interaction.commandName === "ia") {
+        const prompt = interaction.options.getString("pregunta", true);
+        await interaction.deferReply();
+        try {
+            const answer = await generateAiReply({
+                userId: interaction.user.id,
+                channelId: interaction.channelId,
+                prompt
+            });
+            return interaction.editReply({ content: answer, allowedMentions: { parse: [] } });
+        } catch (error) {
+            console.error("Error al responder /ia con Gemini:", error);
+            return interaction.editReply(aiErrorMessage(error));
+        }
+    }
 
     if (interaction.commandName === "ping") {
 
