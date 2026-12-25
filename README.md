@@ -54,8 +54,20 @@ no solicita el permiso de administrador.
 
 ## Niveles y roles de recompensa
 
-Con las estadísticas de chat activadas (`/configchat`), cada mensaje da
-XP con un cooldown de 60 segundos y el nivel es `floor(sqrt(xp / 100))`.
+Con las estadísticas de chat activadas (`/chatstats activado:true`), cada
+mensaje da 15 a 25 XP con un cooldown de 60 segundos y el nivel es
+`floor(sqrt(xp / 100))`.
+
+Comandos para consultarlos:
+
+- `/nivel [usuario]` — embed con avatar, nivel, XP total, barra de
+  progreso al siguiente nivel, mensajes, posición en el ranking del
+  servidor (`#X de Y`), roles de recompensa ya desbloqueados y el
+  próximo rol por desbloquear con los niveles que faltan. Si la persona
+  aún no tiene XP, explica cómo ganar.
+- `/topniveles` — top 10 del servidor con medallas 🥇🥈🥉, nivel y XP;
+  si quien consulta no está en el top 10, su posición aparece al final.
+- `/topchat` — ranking por cantidad de mensajes.
 Cada vez que alguien sube de nivel, el bot lo anuncia con mención en el
 canal de niveles (`1561556754981191740` por defecto). Si ese canal no
 existe en el servidor o el bot no puede escribir ahí, el anuncio cae al

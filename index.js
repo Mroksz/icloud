@@ -26,6 +26,14 @@ const { loadConfig } = require("./config");
 const {
     chooseLevelUpChannel,
     formatLevelUpMessage,
+    formatProgressBar,
+    getChatLevel,
+    getLevelProgress,
+    getLevelRolesForLevel,
+    getNextLevelRole,
+    getRankMedal,
+    getUserRank,
+    rankLevelEntries,
     syncLevelRoles
 } = require("./levels");
 const { askGemini } = require("./ai");
@@ -1120,49 +1128,152 @@ async function handleLevelRewards(message, previousLevel, newLevel) {
     }
 }
 
-function getChatLevel(xp) {
+// Nombre visible de un rol de recompensa; si el rol ya no existe en el
+// servidor, se muestra la mención (Discord la resuelve o la deja como ID).
+function levelRoleLabel(guild, reward) {
 
-    return Math.floor(Math.sqrt(xp / 100));
+    const role = guild.roles?.cache?.get(reward.roleId);
+    return role ? `**${role.name}**` : `<@&${reward.roleId}>`;
 }
 
-function getChatLevelProgress(xp) {
+function createLevelEmbed(guild, target, stats, rank) {
 
-    const level = getChatLevel(xp);
-    const currentLevelXp = level ** 2 * 100;
-    const nextLevelXp = (level + 1) ** 2 * 100;
+    const progress = getLevelProgress(stats.xp);
+    const unlockedRoles = getLevelRolesForLevel(progress.level, LEVEL_ROLES);
+    const nextRole = getNextLevelRole(progress.level, LEVEL_ROLES);
+    const hasXp = stats.xp > 0;
 
-    return {
-        level,
-        current: xp - currentLevelXp,
-        required: nextLevelXp - currentLevelXp
-    };
+    const description = hasXp
+        ? `<@${target.id}> va en el **nivel ${progress.level}** de ${guild.name}.`
+        : `<@${target.id}> aún no tiene XP en ${guild.name}.\n`
+            + "💬 Gana XP chateando en el servidor: cada mensaje da "
+            + "15 a 25 XP, una vez por minuto. Al subir de nivel se "
+            + "anuncia en el canal de niveles y en los niveles "
+            + "5, 15, 25 y 50 desbloqueas roles de recompensa.";
+
+    const embed = new EmbedBuilder()
+        .setColor(progress.level >= 50 ? 0xf1c40f : 0x2f9e8f)
+        .setTitle(`✨ Nivel de ${target.username}`)
+        .setThumbnail(target.displayAvatarURL({ size: 256 }))
+        .setDescription(description)
+        .addFields(
+            {
+                name: "🏆 Nivel",
+                value: `**${progress.level}**`,
+                inline: true
+            },
+            {
+                name: "📊 Posición",
+                value: rank
+                    ? `**#${rank.position}** de ${rank.total}`
+                    : "Sin ranking aún",
+                inline: true
+            },
+            {
+                name: "⭐ XP total",
+                value: `${stats.xp.toLocaleString("es-MX")} XP`,
+                inline: true
+            },
+            {
+                name: `📈 Progreso al nivel ${progress.level + 1}`,
+                value: `${formatProgressBar(progress.current, progress.required)} `
+                    + `**${progress.percent}%**\n`
+                    + `**${progress.current.toLocaleString("es-MX")} / `
+                    + `${progress.required.toLocaleString("es-MX")} XP** · `
+                    + `te faltan ${progress.remaining.toLocaleString("es-MX")} XP`
+            },
+            {
+                name: "💬 Mensajes",
+                value: stats.messages.toLocaleString("es-MX"),
+                inline: true
+            },
+            {
+                name: "🏅 Roles desbloqueados",
+                value: unlockedRoles.length
+                    ? unlockedRoles
+                        .map(reward =>
+                            `${levelRoleLabel(guild, reward)} · nivel ${reward.level}`
+                        )
+                        .join("\n")
+                    : "Aún ninguno. El primero llega en el nivel 5.",
+                inline: true
+            },
+            {
+                name: "🎯 Próximo rol",
+                value: nextRole
+                    ? `${levelRoleLabel(guild, nextRole)} al llegar al `
+                        + `**nivel ${nextRole.level}** `
+                        + `(te faltan ${nextRole.levelsRemaining} `
+                        + `${nextRole.levelsRemaining === 1 ? "nivel" : "niveles"})`
+                    : "👑 Ya desbloqueaste todos los roles de nivel."
+            }
+        )
+        .setFooter({
+            text: "Ganas 15 a 25 XP por mensaje, una vez por minuto. "
+                + "Consulta el ranking con /topniveles."
+        });
+
+    return embed;
 }
 
-function createChatLeaderboardEmbed(guild, rankingType) {
+function createChatLeaderboardEmbed(guild, rankingType, currentUserId = null) {
 
     const settings = getGuildSettings(guild.id);
-    const entries = Object.entries(settings.users)
-        .sort(([, first], [, second]) => rankingType === "messages"
-            ? second.messages - first.messages || second.xp - first.xp
-            : second.xp - first.xp || second.messages - first.messages
-        )
-        .slice(0, 10);
-    const description = entries.length
-        ? entries.map(([userId, stats], index) => {
-            const level = getChatLevel(stats.xp);
-            const score = rankingType === "messages"
-                ? `**${stats.messages.toLocaleString("es-MX")}** mensajes · nivel ${level}`
-                : `nivel **${level}** · ${stats.xp.toLocaleString("es-MX")} XP`;
 
-            return `**${index + 1}.** <@${userId}> — ${score}`;
-        }).join("\n")
-        : "Aún no hay mensajes registrados en este servidor.";
+    if (rankingType === "messages") {
+        const entries = Object.entries(settings.users)
+            .sort(([, first], [, second]) =>
+                second.messages - first.messages || second.xp - first.xp
+            )
+            .slice(0, 10);
+        const description = entries.length
+            ? entries.map(([userId, stats], index) => {
+                const level = getChatLevel(stats.xp);
+                const score = `**${stats.messages.toLocaleString("es-MX")}** mensajes · nivel ${level}`;
+
+                return `**${index + 1}.** <@${userId}> — ${score}`;
+            }).join("\n")
+            : "Aún no hay mensajes registrados en este servidor.";
+
+        return new EmbedBuilder()
+            .setColor(0x2f9e8f)
+            .setTitle(`💬 Top de chat · ${guild.name}`)
+            .setDescription(description)
+            .setFooter({ text: "Cada servidor tiene sus propias estadísticas." });
+    }
+
+    const entries = rankLevelEntries(settings.users);
+    const top = entries.slice(0, 10);
+    const formatEntry = entry =>
+        `${getRankMedal(entry.position)} <@${entry.userId}>`
+        + `${entry.userId === currentUserId ? " **(tú)**" : ""}`
+        + ` — nivel **${entry.level}** · ${entry.xp.toLocaleString("es-MX")} XP`;
+
+    let description = top.length
+        ? top.map(formatEntry).join("\n")
+        : "Aún nadie tiene XP en este servidor. "
+            + "Chatea para ganar 15 a 25 XP por mensaje, una vez por minuto, "
+            + "y sé la primera persona del ranking.";
+
+    // Si quien consulta no está en el top 10, su posición va al final.
+    const ownRank = currentUserId
+        ? entries.find(entry => entry.userId === currentUserId)
+        : null;
+
+    if (ownRank && ownRank.position > 10) {
+        description += `\n⋯\n${formatEntry(ownRank)}`;
+    }
 
     return new EmbedBuilder()
-        .setColor(0x2f9e8f)
-        .setTitle(rankingType === "messages" ? `💬 Top de chat · ${guild.name}` : `🏆 Top de niveles · ${guild.name}`)
+        .setColor(0xf1c40f)
+        .setTitle(`🏆 Top de niveles · ${guild.name}`)
         .setDescription(description)
-        .setFooter({ text: "Cada servidor tiene sus propias estadísticas." });
+        .setFooter({
+            text: ownRank
+                ? `Vas en el #${ownRank.position} de ${entries.length}. `
+                    + "Revisa tu progreso con /nivel."
+                : "Gana XP chateando y revisa tu progreso con /nivel."
+        });
 }
 
 function loadConnectedChannels() {
@@ -2776,7 +2887,7 @@ let commands = [
 
     new SlashCommandBuilder()
         .setName("nivel")
-        .setDescription("Consulta tu nivel de chat o el de otra persona.")
+        .setDescription("Consulta tu nivel, XP, posición y roles de recompensa.")
         .addUserOption(option =>
             option
                 .setName("usuario")
@@ -2790,7 +2901,7 @@ let commands = [
 
     new SlashCommandBuilder()
         .setName("topniveles")
-        .setDescription("Muestra el ranking de niveles de este servidor."),
+        .setDescription("Muestra el top 10 de niveles y tu posición en el servidor."),
 
     new SlashCommandBuilder()
         .setName("reto")
@@ -3064,8 +3175,8 @@ const HELP_PAGES = [
             "`/dado [caras]` Lanza un dado de 2 a 100 caras.",
             "`/avatar [usuario]` Muestra el avatar de una persona.",
             "`/servidor` Muestra información de este servidor.",
-            "`/nivel [usuario]` Consulta el nivel y progreso de chat en este servidor.",
-            "`/topniveles` Mira el ranking de niveles de este servidor.",
+            "`/nivel [usuario]` Consulta nivel, XP, barra de progreso, posición en el ranking y roles de recompensa desbloqueados y por desbloquear.",
+            "`/topniveles` Mira el top 10 de niveles del servidor y tu posición si no estás en el top.",
             "`/topchat` Mira quién ha escrito más en este servidor.",
             "`/ping` Comprueba la latencia del bot.",
             "`/help` Abre esta guía."
@@ -5903,23 +6014,11 @@ async function handleInteractionCreate(interaction) {
         }
 
         const target = interaction.options.getUser("usuario") || interaction.user;
-        const stats = getGuildSettings(interaction.guild.id).users[target.id]
+        const settings = getGuildSettings(interaction.guild.id);
+        const stats = settings.users[target.id]
             || { messages: 0, xp: 0, lastXpAt: 0 };
-        const progress = getChatLevelProgress(stats.xp);
-        const filledBlocks = Math.floor((progress.current / progress.required) * 10);
-        const progressBar = `${"🟩".repeat(filledBlocks)}${"⬛".repeat(10 - filledBlocks)}`;
-        const embed = new EmbedBuilder()
-            .setColor(0x2f9e8f)
-            .setTitle(`✨ Nivel de ${target.username}`)
-            .setThumbnail(target.displayAvatarURL({ size: 256 }))
-            .setDescription(
-                `**Nivel ${progress.level}**\n${progressBar}\n` +
-                `**${progress.current} / ${progress.required} XP** para el siguiente nivel`
-            )
-            .addFields(
-                { name: "Experiencia total", value: `${stats.xp.toLocaleString("es-MX")} XP`, inline: true },
-                { name: "Mensajes", value: stats.messages.toLocaleString("es-MX"), inline: true }
-            );
+        const rank = getUserRank(settings.users, target.id);
+        const embed = createLevelEmbed(interaction.guild, target, stats, rank);
 
         return interaction.reply({ embeds: [embed], allowedMentions: { parse: [] } });
     }
@@ -5943,7 +6042,8 @@ async function handleInteractionCreate(interaction) {
         return interaction.reply({
             embeds: [createChatLeaderboardEmbed(
                 interaction.guild,
-                interaction.commandName === "topchat" ? "messages" : "levels"
+                interaction.commandName === "topchat" ? "messages" : "levels",
+                interaction.user.id
             )],
             allowedMentions: { parse: [] }
         });

@@ -242,3 +242,82 @@ test("syncLevelRoles respeta jerarquía y errores sin lanzar", async () => {
     });
     assert.deepEqual(grantedFail, []);
 });
+
+const {
+    getChatLevel,
+    getLevelProgress,
+    formatProgressBar,
+    getNextLevelRole,
+    rankLevelEntries,
+    getUserRank,
+    getRankMedal
+} = require("../levels");
+
+test("nivel y progreso según XP", () => {
+    assert.equal(getChatLevel(0), 0);
+    assert.equal(getChatLevel(99), 0);
+    assert.equal(getChatLevel(100), 1);
+    assert.equal(getChatLevel(2500), 5);
+    assert.equal(getChatLevel(-50), 0);
+
+    assert.deepEqual(getLevelProgress(0), {
+        level: 0, current: 0, required: 100, remaining: 100, percent: 0
+    });
+    // Nivel 5 empieza en 2500 XP; el 6 pide 3600: van 550 de 1100.
+    assert.deepEqual(getLevelProgress(3050), {
+        level: 5, current: 550, required: 1100, remaining: 550, percent: 50
+    });
+});
+
+test("barra de progreso con bloques", () => {
+    assert.equal(formatProgressBar(0, 100), "⬛".repeat(10));
+    assert.equal(formatProgressBar(50, 100), "🟩".repeat(5) + "⬛".repeat(5));
+    assert.equal(formatProgressBar(100, 100), "🟩".repeat(10));
+    // Se limita a la barra aunque el progreso pase del total.
+    assert.equal(formatProgressBar(999, 100), "🟩".repeat(10));
+    assert.equal(formatProgressBar(1, 0), "⬛".repeat(10));
+    assert.equal(formatProgressBar(3, 4, 4), "🟩🟩🟩⬛");
+});
+
+test("próximo rol por desbloquear", () => {
+    assert.deepEqual(getNextLevelRole(0, LEVEL_ROLES), {
+        level: 5, roleId: LEVEL_ROLES[5], levelsRemaining: 5
+    });
+    assert.deepEqual(getNextLevelRole(14, LEVEL_ROLES), {
+        level: 15, roleId: LEVEL_ROLES[15], levelsRemaining: 1
+    });
+    assert.deepEqual(getNextLevelRole(49, LEVEL_ROLES), {
+        level: 50, roleId: LEVEL_ROLES[50], levelsRemaining: 1
+    });
+    assert.equal(getNextLevelRole(50, LEVEL_ROLES), null);
+    assert.equal(getNextLevelRole(99, LEVEL_ROLES), null);
+});
+
+test("ranking por XP con posición y desempate por mensajes", () => {
+    const users = {
+        "111": { messages: 10, xp: 2500 },
+        "222": { messages: 90, xp: 900 },
+        "333": { messages: 50, xp: 900 },
+        "444": { messages: 1, xp: 0 }
+    };
+
+    const entries = rankLevelEntries(users);
+    assert.deepEqual(
+        entries.map(e => [e.userId, e.position, e.level]),
+        [["111", 1, 5], ["222", 2, 3], ["333", 3, 3], ["444", 4, 0]]
+    );
+
+    assert.deepEqual(getUserRank(users, "333"), {
+        userId: "333", messages: 50, xp: 900, level: 3, position: 3, total: 4
+    });
+    assert.equal(getUserRank(users, "999"), null);
+    assert.equal(getUserRank({}, "111"), null);
+});
+
+test("medallas del top", () => {
+    assert.equal(getRankMedal(1), "🥇");
+    assert.equal(getRankMedal(2), "🥈");
+    assert.equal(getRankMedal(3), "🥉");
+    assert.equal(getRankMedal(4), "**4.**");
+    assert.equal(getRankMedal(11), "**11.**");
+});

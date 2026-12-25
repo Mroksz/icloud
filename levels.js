@@ -6,6 +6,79 @@
 const VIEW_CHANNEL = 1024n;
 const SEND_MESSAGES = 2048n;
 
+// Nivel según XP total: cada nivel pide 100 XP más que el anterior
+// (nivel n empieza en n² · 100 XP).
+function getChatLevel(xp) {
+    const safeXp = Number.isFinite(xp) && xp > 0 ? xp : 0;
+    return Math.floor(Math.sqrt(safeXp / 100));
+}
+
+function getLevelProgress(xp) {
+    const safeXp = Number.isFinite(xp) && xp > 0 ? xp : 0;
+    const level = getChatLevel(safeXp);
+    const currentLevelXp = level ** 2 * 100;
+    const nextLevelXp = (level + 1) ** 2 * 100;
+    const current = safeXp - currentLevelXp;
+    const required = nextLevelXp - currentLevelXp;
+
+    return {
+        level,
+        current,
+        required,
+        remaining: required - current,
+        percent: required > 0 ? Math.floor((current / required) * 100) : 0
+    };
+}
+
+// Barra visual de progreso con bloques, ej. 🟩🟩🟩⬛⬛⬛⬛⬛⬛⬛.
+function formatProgressBar(current, required, size = 10) {
+    const blocks = Number.isSafeInteger(size) && size > 0 ? size : 10;
+    const ratio = required > 0
+        ? Math.min(1, Math.max(0, current / required))
+        : 0;
+    const filled = Math.floor(ratio * blocks);
+    return `${"🟩".repeat(filled)}${"⬛".repeat(blocks - filled)}`;
+}
+
+// Próximo rol de recompensa por desbloquear, o null si ya tiene todos.
+function getNextLevelRole(level, levelRoles) {
+    const next = normalizeLevelRoles(levelRoles)
+        .find(reward => level < reward.level);
+    return next
+        ? { ...next, levelsRemaining: next.level - level }
+        : null;
+}
+
+// Ranking del servidor ordenado por XP (desempate: mensajes, luego ID
+// para que el orden sea estable). Cada entrada trae su posición 1-based.
+function rankLevelEntries(users = {}) {
+    return Object.entries(users)
+        .map(([userId, stats]) => ({
+            userId,
+            messages: stats?.messages || 0,
+            xp: stats?.xp || 0,
+            level: getChatLevel(stats?.xp || 0)
+        }))
+        .sort((first, second) =>
+            second.xp - first.xp
+            || second.messages - first.messages
+            || first.userId.localeCompare(second.userId)
+        )
+        .map((entry, index) => ({ ...entry, position: index + 1 }));
+}
+
+// Posición de un usuario en el ranking: { position, total, ... } o null
+// si todavía no tiene estadísticas registradas en el servidor.
+function getUserRank(users, userId) {
+    const entries = rankLevelEntries(users);
+    const entry = entries.find(candidate => candidate.userId === userId);
+    return entry ? { ...entry, total: entries.length } : null;
+}
+
+function getRankMedal(position) {
+    return ["🥇", "🥈", "🥉"][position - 1] || `**${position}.**`;
+}
+
 function normalizeLevelRoles(levelRoles = {}) {
     return Object.entries(levelRoles)
         .map(([level, roleId]) => ({ level: Number(level), roleId: String(roleId) }))
@@ -134,10 +207,17 @@ async function syncLevelRoles({ member, level, levelRoles, logger = console }) {
 }
 
 module.exports = {
+    getChatLevel,
+    getLevelProgress,
+    formatProgressBar,
     normalizeLevelRoles,
     getLevelRolesForLevel,
     getCrossedLevelRoles,
     getMissingLevelRoles,
+    getNextLevelRole,
+    rankLevelEntries,
+    getUserRank,
+    getRankMedal,
     formatLevelUpMessage,
     chooseLevelUpChannel,
     syncLevelRoles
