@@ -4,6 +4,13 @@ const DEFAULT_CONFIG = {
     communityChannelId: "1558002369848016966",
     botPresentationChannelId: "1558385288877842453",
     suggestionsChannelId: "1558400450301005924",
+    levelUpChannelId: "1561556754981191740",
+    levelRoles: {
+        5: "1531920995701755935",
+        15: "1531920783415181393",
+        25: "1586059494738239608",
+        50: "1531921090698416219"
+    },
     clientId: "1554656981502005268",
     botPresentationImageUrl: "https://cdn.discordapp.com/attachments/1531765941665398835/1558394743619059792/dd78b88c8f36d58fccde936067e339ee_1.PNG?ex=6acb47b4&is=6ac9f634&hm=c49d272e7b9d6d6d453be996bfcc07ccb8a5338d2598c7aef2a218b7011b02ff",
     twitchStreamUrl: "https://www.twitch.tv/soyja_20"
@@ -19,7 +26,7 @@ const BOT_PERMISSIONS = "1101927935046";
 function readSnowflake(env, name, fallback) {
     const value = env[name]?.trim() || fallback;
 
-    if (!/^\d+$/.test(value)) {
+    if (!/^\d{17,20}$/.test(value)) {
         throw new Error(`${name} debe contener un ID válido de Discord.`);
     }
 
@@ -88,6 +95,17 @@ function loadConfig(env = process.env) {
             "SUGGESTIONS_CHANNEL_ID",
             DEFAULT_CONFIG.suggestionsChannelId
         ),
+        levelUpChannelId: readSnowflake(
+            env,
+            "LEVEL_UP_CHANNEL_ID",
+            DEFAULT_CONFIG.levelUpChannelId
+        ),
+        levelRoles: {
+            5: readSnowflake(env, "LEVEL_ROLE_5", DEFAULT_CONFIG.levelRoles[5]),
+            15: readSnowflake(env, "LEVEL_ROLE_15", DEFAULT_CONFIG.levelRoles[15]),
+            25: readSnowflake(env, "LEVEL_ROLE_25", DEFAULT_CONFIG.levelRoles[25]),
+            50: readSnowflake(env, "LEVEL_ROLE_50", DEFAULT_CONFIG.levelRoles[50])
+        },
         botInviteUrl: buildBotInviteUrl(clientId),
         botPresentationImageUrl: readUrl(
             env,

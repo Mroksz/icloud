@@ -52,6 +52,35 @@ Consulta [`.env.example`](.env.example) para ver todas las variables.
 La invitación generada por el bot solicita solo los permisos que utiliza;
 no solicita el permiso de administrador.
 
+## Niveles y roles de recompensa
+
+Con las estadísticas de chat activadas (`/configchat`), cada mensaje da
+XP con un cooldown de 60 segundos y el nivel es `floor(sqrt(xp / 100))`.
+Cada vez que alguien sube de nivel, el bot lo anuncia con mención en el
+canal de niveles (`1561556754981191740` por defecto). Si ese canal no
+existe en el servidor o el bot no puede escribir ahí, el anuncio cae al
+canal donde se ganó el XP y queda registrado en el log.
+
+Al alcanzar ciertos niveles se otorga un rol de recompensa:
+
+| Nivel | Rol |
+| --- | --- |
+| 5 | `1531920995701755935` |
+| 15 | `1531920783415181393` |
+| 25 | `1586059494738239608` |
+| 50 | `1531921090698416219` |
+
+Los roles **se acumulan**: llegar a un umbral mayor no quita los de
+niveles menores. Quien ya tenía nivel antes de esta función recibe los
+roles que le falten la próxima vez que gane XP, sin anuncio extra. El rol
+del bot debe estar por encima de estos roles en la jerarquía del servidor
+y el bot necesita el permiso **Gestionar roles**; si no puede asignar un
+rol, lo registra en el log y el XP/anuncio siguen funcionando.
+
+El canal y los roles se pueden cambiar desde `.env` con
+`LEVEL_UP_CHANNEL_ID`, `LEVEL_ROLE_5`, `LEVEL_ROLE_15`, `LEVEL_ROLE_25`
+y `LEVEL_ROLE_50`.
+
 ## Datos locales
 
 El bot guarda economía, roles temporales, canales conectados y configuración
